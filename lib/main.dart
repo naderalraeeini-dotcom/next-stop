@@ -853,10 +853,14 @@ class _StopsPageState extends State<StopsPage> {
                 context: context,
                 barrierColor: Colors.black,
                 builder: (photoContext) => Dismissible(
-                  key: ValueKey('stop-photo-${path}'),
-                  direction: DismissDirection.all,
+                  key: ValueKey('stop-photo-vertical-${path}'),
+                  direction: DismissDirection.vertical,
                   onDismissed: (_) => Navigator.of(photoContext).pop(),
-                  child: Scaffold(
+                  child: Dismissible(
+                    key: ValueKey('stop-photo-horizontal-${path}'),
+                    direction: DismissDirection.horizontal,
+                    onDismissed: (_) => Navigator.of(photoContext).pop(),
+                    child: Scaffold(
                     backgroundColor: Colors.black,
                     appBar: AppBar(
                       backgroundColor: Colors.black,
@@ -883,6 +887,7 @@ class _StopsPageState extends State<StopsPage> {
                           height: MediaQuery.of(photoContext).size.height,
                         ),
                       ),
+                    ),
                     ),
                   ),
                 ),
