@@ -172,6 +172,114 @@ class _RoutesPageState extends State<RoutesPage> {
     return copy;
   }
 
+  Future<void> exportBackup() async {
+    try {
+      final portableRoutes = <Map<String, dynamic>>[];
+      for (final route in routes) {
+        portableRoutes.add(await _routeWithPhotos(route));
+      }
+      final backup = jsonEncode({
+        'app': 'next-stop-backup',
+        'version': 2,
+        'exportedAt': DateTime.now().toIso8601String(),
+        'routes': portableRoutes,
+      });
+      await Clipboard.setData(ClipboardData(text: backup));
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Backup copied'),
+          content: SelectableText(
+            'A complete backup, including available stop and report photos, was copied to the clipboard. Store it privately. Backup size: ${backup.length} characters.',
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        ),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not create backup: $e')));
+    }
+  }
+
+  Future<void> importBackup() async {
+    final controller = TextEditingController();
+    final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
+    if (clipboard?.text != null && clipboard!.text!.contains('next-stop-backup')) {
+      controller.text = clipboard.text!;
+    }
+    if (!mounted) return;
+    final confirmedText = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Import backup'),
+        content: SizedBox(
+          width: 500,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('Paste a Next Stop backup. Imported routes will be added; existing routes will not be replaced.'),
+              const SizedBox(height: 12),
+              TextField(controller: controller, minLines: 5, maxLines: 10,
+                decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Paste Next Stop backup text')),
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                onPressed: () async {
+                  final data = await Clipboard.getData(Clipboard.kTextPlain);
+                  if (data?.text != null) controller.text = data!.text!;
+                },
+                icon: const Icon(Icons.content_paste), label: const Text('Paste clipboard'),
+              )),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text), child: const Text('Validate backup')),
+        ],
+      ),
+    );
+    if (confirmedText == null || confirmedText.trim().isEmpty || !mounted) return;
+    try {
+      final decoded = jsonDecode(confirmedText) as Map<String, dynamic>;
+      if (decoded['app'] != 'next-stop-backup' || decoded['routes'] is! List) {
+        throw const FormatException('Not a Next Stop backup');
+      }
+      final incoming = <Map<String, dynamic>>[];
+      for (final raw in decoded['routes'] as List) {
+        incoming.add(await _restoreRoutePhotos(Map<String, dynamic>.from(raw as Map)));
+      }
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Confirm import'),
+          content: Text('Add ${incoming.length} routes from this backup? Existing routes will remain unchanged.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Import routes')),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+      final existingIds = routes.map((r) => r['id']?.toString()).toSet();
+      for (final route in incoming) {
+        var id = '${DateTime.now().microsecondsSinceEpoch}_${routes.length}';
+        while (existingIds.contains(id)) {
+          id = '${DateTime.now().microsecondsSinceEpoch}_${routes.length}_${existingIds.length}';
+        }
+        route['id'] = id;
+        existingIds.add(id);
+        routes.add(route);
+      }
+      setState(() {});
+      await save();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Imported ${incoming.length} routes with available photos. Existing routes were kept.')),
+      );
+    } on FormatException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Backup not recognized: ${e.message}')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not import backup: $e')));
+    }
+  }
+
   Future<void> shareRoute(Map<String,dynamic> route) async {
     try {
       final portable=await _routeWithPhotos(route);
