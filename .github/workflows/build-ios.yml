@@ -36,7 +36,7 @@ jobs:
           }
           for key, value in entries.items():
               if f'<key>{key}</key>' not in s:
-                  s = s.replace('</dict>', f'<key>{key}</key>\\n<string>{value}</string>\\n</dict>', 1)
+                  s = s.replace('</dict>', f'<key>{key}</key>\n<string>{value}</string>\n</dict>', 1)
           p.write_text(s)
           PY
       - name: Get dependencies
