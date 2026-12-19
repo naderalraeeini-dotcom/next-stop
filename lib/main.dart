@@ -445,8 +445,8 @@ class _StopsPageState extends State<StopsPage> {
             ClipRRect(borderRadius:BorderRadius.circular(10),child:File(path).existsSync()?Image.file(File(path),width:116,height:116,fit:BoxFit.cover):Container(width:116,height:116,color:Colors.black12,child:const Icon(Icons.broken_image))),
             Positioned(top:2,right:2,child:IconButton.filledTonal(onPressed:()=>setD(()=>photoPaths.removeAt(index)),icon:const Icon(Icons.close,size:18),tooltip:'Remove photo')),
             Positioned(bottom:2,left:2,child:Row(children:[
-              if(index>0)IconButton.filledTonal(onPressed:()=>setD(()=>{final p=photoPaths.removeAt(index);photoPaths.insert(index-1,p);}),icon:const Icon(Icons.chevron_left,size:18),tooltip:'Move left'),
-              if(index<photoPaths.length-1)IconButton.filledTonal(onPressed:()=>setD(()=>{final p=photoPaths.removeAt(index);photoPaths.insert(index+1,p);}),icon:const Icon(Icons.chevron_right,size:18),tooltip:'Move right'),
+              if(index>0)IconButton.filledTonal(onPressed:()=>setD(() {final p=photoPaths.removeAt(index);photoPaths.insert(index-1,p);}),icon:const Icon(Icons.chevron_left,size:18),tooltip:'Move left'),
+              if(index<photoPaths.length-1)IconButton.filledTonal(onPressed:()=>setD(() {final p=photoPaths.removeAt(index);photoPaths.insert(index+1,p);}),icon:const Icon(Icons.chevron_right,size:18),tooltip:'Move right'),
             ])),
           ]);
         })),
