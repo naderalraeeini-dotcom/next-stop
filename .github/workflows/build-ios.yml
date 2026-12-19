@@ -1,0 +1,53 @@
+name: Build Next Stop for iOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate iOS project files
+        run: flutter create . --platforms=ios --project-name next_stop
+      - name: Configure iOS privacy descriptions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('ios/Runner/Info.plist')
+          s = p.read_text()
+          entries = {
+              'NSCameraUsageDescription': 'Next Stop uses the camera to scan route QR codes.',
+              'NSPhotoLibraryUsageDescription': 'Next Stop uses your photo library to add stop and report photos.',
+              'NSPhotoLibraryAddUsageDescription': 'Next Stop may save exported images to your photo library.',
+          }
+          for key, value in entries.items():
+              if f'<key>{key}</key>' not in s:
+                  s = s.replace('</dict>', f'<key>{key}</key>\\n<string>{value}</string>\\n</dict>', 1)
+          p.write_text(s)
+          PY
+      - name: Get dependencies
+        run: flutter pub get
+      - name: Analyze Dart code
+        run: flutter analyze lib --no-fatal-infos --no-fatal-warnings
+      - name: Build iOS app (unsigned)
+        run: flutter build ios --release --no-codesign
+      - name: Upload iOS app bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-stop-ios-app
+          path: build/ios/iphoneos/Runner.app
+          retention-days: 14
