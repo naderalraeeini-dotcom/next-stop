@@ -847,7 +847,52 @@ class _StopsPageState extends State<StopsPage> {
       Text('Stop '+(i+1).toString()+': '+(s['shop']??'').toString(),style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:12),
       if(((s['photoPaths'] is List && (s['photoPaths'] as List).isNotEmpty) || (s['photoPath']?.toString().isNotEmpty??false))) SizedBox(height:220,child:PageView(children:[
         for(final path in ((s['photoPaths'] is List && (s['photoPaths'] as List).isNotEmpty)?(s['photoPaths'] as List).map((e)=>e.toString()):[s['photoPath'].toString()]))
-          if(File(path).existsSync())ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.file(File(path),width:double.infinity,fit:BoxFit.contain))
+          if(File(path).existsSync()) GestureDetector(
+            onTap: () {
+              showDialog<void>(
+                context: context,
+                barrierColor: Colors.black,
+                builder: (photoContext) => Dismissible(
+                  key: ValueKey('stop-photo-${path}'),
+                  direction: DismissDirection.all,
+                  onDismissed: (_) => Navigator.of(photoContext).pop(),
+                  child: Scaffold(
+                    backgroundColor: Colors.black,
+                    appBar: AppBar(
+                      backgroundColor: Colors.black,
+                      foregroundColor: Colors.white,
+                      title: const Text('Stop photo'),
+                      actions: [
+                        IconButton(
+                          tooltip: 'Close photo',
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.of(photoContext).pop(),
+                        ),
+                      ],
+                    ),
+                    body: Center(
+                      child: InteractiveViewer(
+                        minScale: 1,
+                        maxScale: 6,
+                        panEnabled: true,
+                        scaleEnabled: true,
+                        child: Image.file(
+                          File(path),
+                          fit: BoxFit.contain,
+                          width: MediaQuery.of(photoContext).size.width,
+                          height: MediaQuery.of(photoContext).size.height,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.file(File(path), width: double.infinity, fit: BoxFit.contain),
+            ),
+          )
       ])),
       for(final pair in <String,String>{'Address':address(s),'Packages':s['packages'].toString(),'Type':s['type'].toString(),'Opening hours':(s['hours']??'').toString(),'Weekly closed days':(s['closedDates']??'').toString(),'Shop holidays':(s['holidays']??'').toString().replaceAll('\n','; '),'Smart reminder':(s['smartNote']??'').toString(),'Reference':(s['serial']??'').toString(),'Notes':(s['notes']??'').toString(),'Created':(s['created']??'').toString(),'Status':s['done']==true?'Completed':'Pending'}.entries) Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Text(pair.key+': '+(pair.value.isEmpty?'—':pair.value))),
       const SizedBox(height:16),Row(children:[Expanded(child:OutlinedButton.icon(onPressed:()=>showStopCode(s),icon:const Icon(Icons.qr_code_2),label:const Text('Show / copy code'))),const SizedBox(width:8),Expanded(child:OutlinedButton.icon(onPressed:(){Navigator.pop(ctx);addStop(s);},icon:const Icon(Icons.edit),label:const Text('Edit stop')))]),const SizedBox(height:8),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:()=>navigate(s),icon:const Icon(Icons.navigation),label:const Text('Start Journey'))),const SizedBox(height:18)
