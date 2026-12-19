@@ -109,9 +109,16 @@ class _RoutesPageState extends State<RoutesPage> {
     final stops=<Map<String,dynamic>>[];
     for(final raw in (copy['stops'] as List? ?? [])){
       final s=Map<String,dynamic>.from(raw as Map);
-      final data=await encodePhoto(s['photoPath']);
-      if(data!=null)s['photoDataBase64']=data;
-      s.remove('photoPath');
+      final paths=<String>[
+        if(s['photoPaths'] is List) ...(s['photoPaths'] as List).map((e)=>e.toString()),
+        if((s['photoPaths'] is! List || (s['photoPaths'] as List).isEmpty) && s['photoPath']!=null) s['photoPath'].toString(),
+      ];
+      final encoded=<String>[];
+      for(final path in paths){final data=await encodePhoto(path);if(data!=null)encoded.add(data);}
+      if(encoded.isNotEmpty)s['photoDataBase64List']=encoded;
+      final legacy=await encodePhoto(s['photoPath']);
+      if(legacy!=null)s['photoDataBase64']=legacy;
+      s.remove('photoPath');s.remove('photoPaths');
       stops.add(s);
     }
     copy['stops']=stops;
@@ -137,8 +144,15 @@ class _RoutesPageState extends State<RoutesPage> {
     final stops=<Map<String,dynamic>>[];
     for(final raw in (copy['stops'] as List? ?? [])){
       final s=Map<String,dynamic>.from(raw as Map);
-      final path=await savePhoto(s.remove('photoDataBase64'),'shop.jpg');
-      if(path!=null)s['photoPath']=path;
+      final rawPhotos=s.remove('photoDataBase64List');
+      final paths=<String>[];
+      if(rawPhotos is List){
+        var index=0;
+        for(final data in rawPhotos){final path=await savePhoto(data,'shop_${index++}.jpg');if(path!=null)paths.add(path);}
+      }
+      final legacyPath=await savePhoto(s.remove('photoDataBase64'),'shop.jpg');
+      if(paths.isEmpty && legacyPath!=null)paths.add(legacyPath);
+      if(paths.isNotEmpty){s['photoPaths']=paths;s['photoPath']=paths.first;}
       stops.add(s);
     }
     copy['stops']=stops;
@@ -411,15 +425,31 @@ class _StopsPageState extends State<StopsPage> {
       'smartNote': TextEditingController(text: existing?['smartNote']?.toString() ?? ''),
       'holidays': TextEditingController(text: existing?['holidays']?.toString() ?? ''),
     };
-    String? photoPath=existing?['photoPath']?.toString();
-    Future<void> pickStopPhoto(void Function(void Function()) setD) async { final x=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:78,maxWidth:1600); if(x!=null)setD(()=>photoPath=x.path); }
+    final photoPaths=<String>[
+      if(existing?['photoPaths'] is List) ...(existing!['photoPaths'] as List).map((e)=>e.toString()),
+      if((existing?['photoPaths'] is! List || (existing?['photoPaths'] as List).isEmpty) && existing?['photoPath']!=null) existing!['photoPath'].toString(),
+    ];
+    Future<void> pickStopPhotos(void Function(void Function()) setD) async {
+      final picked=await ImagePicker().pickMultiImage(imageQuality:78,maxWidth:1600);
+      if(picked.isNotEmpty)setD(()=>photoPaths.addAll(picked.map((x)=>x.path)));
+    }
     String type = existing?['type']?.toString() ?? 'Fixed';
     bool enabled = existing?['enabled'] != false;
     final ok = await showDialog<bool>(context: context, builder: (ctx)=> StatefulBuilder(builder:(ctx,setD)=>AlertDialog(
       title: Text(isEdit?'Edit stop':'Add stop'),
       content: SizedBox(width: 500, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Wrap(spacing:8,runSpacing:4,children:[OutlinedButton.icon(onPressed:()=>pickStopPhoto(setD),icon:const Icon(Icons.add_a_photo),label:Text(photoPath==null?'Add shop photo':'Change shop photo')),if(photoPath!=null)TextButton.icon(onPressed:()=>setD(()=>photoPath=null),icon:const Icon(Icons.delete_outline,color:Colors.red),label:const Text('Remove photo',style:TextStyle(color:Colors.red)))]),
-        if(photoPath!=null&&File(photoPath!).existsSync()) Padding(padding:const EdgeInsets.only(bottom:12),child:Image.file(File(photoPath!),height:120,fit:BoxFit.cover)),
+        Wrap(spacing:8,runSpacing:4,children:[OutlinedButton.icon(onPressed:()=>pickStopPhotos(setD),icon:const Icon(Icons.add_a_photo),label:const Text('Add photos'))]),
+        if(photoPaths.isNotEmpty) SizedBox(height:132,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:photoPaths.length,separatorBuilder:(_,__)=>const SizedBox(width:8),itemBuilder:(ctx,index){
+          final path=photoPaths[index];
+          return Stack(children:[
+            ClipRRect(borderRadius:BorderRadius.circular(10),child:File(path).existsSync()?Image.file(File(path),width:116,height:116,fit:BoxFit.cover):Container(width:116,height:116,color:Colors.black12,child:const Icon(Icons.broken_image))),
+            Positioned(top:2,right:2,child:IconButton.filledTonal(onPressed:()=>setD(()=>photoPaths.removeAt(index)),icon:const Icon(Icons.close,size:18),tooltip:'Remove photo')),
+            Positioned(bottom:2,left:2,child:Row(children:[
+              if(index>0)IconButton.filledTonal(onPressed:()=>setD(()=>{final p=photoPaths.removeAt(index);photoPaths.insert(index-1,p);}),icon:const Icon(Icons.chevron_left,size:18),tooltip:'Move left'),
+              if(index<photoPaths.length-1)IconButton.filledTonal(onPressed:()=>setD(()=>{final p=photoPaths.removeAt(index);photoPaths.insert(index+1,p);}),icon:const Icon(Icons.chevron_right,size:18),tooltip:'Move right'),
+            ])),
+          ]);
+        })),
         for (final entry in fields.entries.where((e)=>e.key!='holidays')) Padding(padding: const EdgeInsets.only(bottom: 8), child: TextField(controller: entry.value, keyboardType: entry.key=='packages'?TextInputType.number:TextInputType.text, maxLines: ['notes','smartNote'].contains(entry.key)?2:1, decoration: InputDecoration(labelText: const {'shop':'Shop / customer name','street':'Street name','number':'House number','apartment':'Apartment (optional)','postal':'Postal code','city':'City','country':'Country','packages':'Package count','serial':'Stop / reference number','notes':'Notes / description','hours':'Shop opening hours (e.g. Mon-Fri 09:00-17:00)','closedDates':'Weekly closed days (optional)','smartNote':'Smart closure reminder'}[entry.key],helperText:entry.key=='closedDates'?'Example: Sunday, Monday':null))),
         const SizedBox(height:10),Align(alignment:Alignment.centerLeft,child:Text('Shop holidays',style:Theme.of(ctx).textTheme.titleMedium)),
         if(fields['holidays']!.text.trim().isNotEmpty) ...fields['holidays']!.text.split('\n').where((line)=>line.trim().isNotEmpty).map((line){final p=line.split('|');return ListTile(dense:true,contentPadding:EdgeInsets.zero,leading:const Icon(Icons.event_busy,color:Colors.red),title:Text(p.first),subtitle:p.length>1&&p[1].isNotEmpty?Text(p.sublist(1).join('|')):null,trailing:IconButton(icon:const Icon(Icons.delete_outline),onPressed:()=>setD(()=>fields['holidays']!.text=fields['holidays']!.text.split('\n').where((x)=>x!=line).join('\n'))));}),
@@ -430,7 +460,7 @@ class _StopsPageState extends State<StopsPage> {
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:Text(isEdit?'Save':'Add stop'))],
     )));
     if(ok==true && fields['street']!.text.trim().isNotEmpty && fields['city']!.text.trim().isNotEmpty) {
-      final data=<String,dynamic>{for(final e in fields.entries)e.key:e.value.text.trim(), 'photoPath':photoPath, 'packages':int.tryParse(fields['packages']!.text)??1, 'type':type,'enabled':enabled,'done':isEdit?(existing?['done']??false):false,'created':isEdit?(existing?['created']??DateTime.now().toIso8601String()):DateTime.now().toIso8601String(),'id':isEdit?(existing?['id']??DateTime.now().microsecondsSinceEpoch.toString()):DateTime.now().microsecondsSinceEpoch.toString()};
+      final data=<String,dynamic>{for(final e in fields.entries)e.key:e.value.text.trim(), 'photoPaths':List<String>.from(photoPaths),'photoPath':photoPaths.isEmpty?null:photoPaths.first, 'packages':int.tryParse(fields['packages']!.text)??1, 'type':type,'enabled':enabled,'done':isEdit?(existing?['done']??false):false,'created':isEdit?(existing?['created']??DateTime.now().toIso8601String()):DateTime.now().toIso8601String(),'id':isEdit?(existing?['id']??DateTime.now().microsecondsSinceEpoch.toString()):DateTime.now().microsecondsSinceEpoch.toString()};
       final items=stops;
       if(isEdit){ final i=items.indexWhere((s)=>s['id']==existing['id']); if(i>=0)items[i]=data; } else {items.add(data);}
       await persist(items);
@@ -441,7 +471,9 @@ class _StopsPageState extends State<StopsPage> {
     // A phone-local photo path is not valid on another device. QR carries
     // all text/structured fields; use route-file Quick Share for photo transfer.
     copy.remove('photoPath');
+    copy.remove('photoPaths');
     copy.remove('photoDataBase64');
+    copy.remove('photoDataBase64List');
     copy.remove('done');
     copy.remove('id');
     copy.remove('created');
@@ -676,7 +708,7 @@ class _StopsPageState extends State<StopsPage> {
   Future<void> chooseTodayStops() async {
     final all=stops.where((s)=>s['enabled']!=false).toList();
     final selected=(widget.route['dailyStopIds'] as List? ?? all.map((s)=>s['id'].toString()).toList()).map((e)=>e.toString()).toSet();
-    final result=await showDialog<List<String>>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setD)=>AlertDialog(title:const Text('Select stops for today'),content:SizedBox(width:420,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[for(final s in all)CheckboxListTile(value:selected.contains(s['id'].toString()),title:Text((s['shop']??'Stop').toString()),subtitle:Text(address(s)),onChanged:(v)=>setD(()=>v==true?selected.add(s['id'].toString()):selected.remove(s['id'].toString())))]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,selected.toList()),child:const Text('Confirm'))])));
+    final result=await showDialog<List<String>>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setD)=>AlertDialog(title:const Text('Select stops for today'),content:SizedBox(width:420,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[for(final s in all)CheckboxListTile(value:selected.contains(s['id'].toString()),title:Text((s['shop']??'Stop').toString(),style:const TextStyle(color:Color(0xFF800020),fontWeight:FontWeight.w600)),subtitle:Text(address(s)),onChanged:(v)=>setD(()=>v==true?selected.add(s['id'].toString()):selected.remove(s['id'].toString())))]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,selected.toList()),child:const Text('Confirm'))])));
     if(result!=null){widget.route['dailyStopIds']=result;widget.route['tripDay']=DateTime.now().toIso8601String().substring(0,10);await widget.onChanged();if(mounted)setState((){});}
   }
   Future<void> optimizeToday() async {
@@ -705,7 +737,10 @@ class _StopsPageState extends State<StopsPage> {
   void showDetails(Map<String,dynamic> s,int i) {
     showModalBottomSheet(context:context,showDragHandle:true,isScrollControlled:true,builder:(ctx)=>Padding(padding:const EdgeInsets.all(20),child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
       Text('Stop '+(i+1).toString()+': '+(s['shop']??'').toString(),style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:12),
-      if((s['photoPath']?.toString().isNotEmpty??false)&&File(s['photoPath'].toString()).existsSync())ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.file(File(s['photoPath'].toString()),width:double.infinity,fit:BoxFit.contain)),
+      if(((s['photoPaths'] is List && (s['photoPaths'] as List).isNotEmpty) || (s['photoPath']?.toString().isNotEmpty??false))) SizedBox(height:220,child:PageView(children:[
+        for(final path in ((s['photoPaths'] is List && (s['photoPaths'] as List).isNotEmpty)?(s['photoPaths'] as List).map((e)=>e.toString()):[s['photoPath'].toString()]))
+          if(File(path).existsSync())ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.file(File(path),width:double.infinity,fit:BoxFit.contain))
+      ])),
       for(final pair in <String,String>{'Address':address(s),'Packages':s['packages'].toString(),'Type':s['type'].toString(),'Opening hours':(s['hours']??'').toString(),'Weekly closed days':(s['closedDates']??'').toString(),'Shop holidays':(s['holidays']??'').toString().replaceAll('\n','; '),'Smart reminder':(s['smartNote']??'').toString(),'Reference':(s['serial']??'').toString(),'Notes':(s['notes']??'').toString(),'Created':(s['created']??'').toString(),'Status':s['done']==true?'Completed':'Pending'}.entries) Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Text(pair.key+': '+(pair.value.isEmpty?'—':pair.value))),
       const SizedBox(height:16),Row(children:[Expanded(child:OutlinedButton.icon(onPressed:()=>showStopCode(s),icon:const Icon(Icons.qr_code_2),label:const Text('Show / copy code'))),const SizedBox(width:8),Expanded(child:OutlinedButton.icon(onPressed:(){Navigator.pop(ctx);addStop(s);},icon:const Icon(Icons.edit),label:const Text('Edit stop')))]),const SizedBox(height:8),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:()=>navigate(s),icon:const Icon(Icons.navigation),label:const Text('Start Journey'))),const SizedBox(height:18)
     ]))));
